@@ -79,6 +79,8 @@ python apply_patches.py --dir "安装目录" --apply --plain "MyName"
 | `0xF6F28E` | `75 0F` | `EB 0F` | 第二处同构签名校验，同上 |
 | `0x46305F` | `83 BD F0 03 00 00 00` | `E9 xx xx xx xx 90 90` | 挂钩跳往 .text 尾部代码洞，灌注预制许可证明文 |
 | `0xF9CB30` | `00` × 72 | 代码 + 明文 | 代码洞：`ObjAppendChar` 逐字符循环 + 明文串 |
+| `0xF2A4AD` | `48 8D 4D 38 E8 1A 05 0F FF` | `E9 xx xx xx xx 90 90 90 90` | `0xf2a460` flags 获取函数尾部挂钩到清试用位代码洞 |
+| `0xF9CB78` | `00` × 48 | 代码 + `90 90` | 代码洞：清返回 flags 与 `info->flags` 的 `0x8000` 试用位后跳回原 `mov eax,[rbp+0x34]`（`0xF2A4B6`） |
 
 ---
 
@@ -98,7 +100,13 @@ python apply_patches.py --dir "安装目录" --apply --plain "MyName"
 | `SKU` | `31045` = All Plugins，`31035` = Signature Bundle |
 | `yyyymmdd`（第二个） | 到期日 |
 
-默认明文：`User:72222:20991231:|31045:20991231|`（校验位已按上述算法验证通过）。
+默认明文：`User:72222:20991231:|31045:20991231|`（校验位已按上述算法验证通过，长度 36 字符）。
+
+注意：纯明文字符串最长 **36 字符**（连同 36 字节桩代码共 72 字节，紧邻 `0xF9CB78` 的 flags 代码洞，脚本会自动拦截超长明文）。普通注册名自动补全后的完整明文均为 36 字符以内。
+
+## 插件级「试用版」清除说明
+
+只改 All Plugins 版本号（`0xE5423D` 返回 4）只能解除 FL 外壳限制，原生插件内部的试用标志仍存在——表现为插件窗口标题带「试用版」（英文 `TRIAL VERSION`），音频可能出现周期性试用噪声。试用位为插件/封装器共用 flags（`0xf2a460` 返回值及 `info+0x14` 处的 dword）中的 **bit `0x8000`**。`0xF2A4AD` / `0xF9CB78` 补丁在每次读取 flags 时同时清掉返回值和内存 `info->flags` 中的该位。已实测 Harmor 由 `Harmor 试用版` 变为 `Harmor`。
 
 StationID 旁路（`0xFF8390 = 1`）开启时 `|id:` 字段可省略；关闭时格式为 `...:|id:<64位大写hex>:<SKU>:...`。
 

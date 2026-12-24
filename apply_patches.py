@@ -81,10 +81,32 @@ def build_rsa_stub(plain_str):
     assert len(code) == code_len
 
     full = bytes(code) + pbytes
-    if len(full) > 208:
-        raise ValueError(f'明文过长：{len(full)} > 208 字节空洞')
+    # 0xF9CB78 起紧邻 flags 清试用位代码洞，因此本洞总长上限固定为 72 字节
+    if len(full) > 72:
+        raise ValueError(f'明文过长：含桩代码共 {len(full)} > 72 字节上限（纯明文最多 36 字符）')
     hook_new = b'\xE9' + rel32(base_va + 0x46305F, base_va + cave_rva) + b'\x90\x90'
     return hook_new, full
+
+
+def build_flags_stub():
+    """0xf2a4ad 挂钩跳 .text 代码洞 0xf9cb78：清 flags 的 0x8000 试用位后跳回原 mov eax 返回。"""
+    base_va = 0x140000000
+    cave_rva = 0xF9CB78
+    # lea rcx,[rbp+0x38]; call 0x1a9d0; and [rbp+0x34],0xffff7fff;
+    # 用 rcx 间接清 info->flags 的 0x8000 位（不破坏 rax）; 最后跳回 0xf2a4b6 原 mov eax,[rbp+0x34]
+    code = bytearray(bytes.fromhex('48 8D 4D 38'))
+    code += b'\xE8' + rel32(base_va + cave_rva + len(code), base_va + 0x1A9D0)
+    code += bytes.fromhex('81 65 34 FF 7F FF FF')
+    code += bytes.fromhex('48 8B 4D 48 48 85 C9 74 10 48 8B 49 10 48 85 C9 74 07 81 61 14 FF 7F FF FF')
+    code += b'\xE9' + rel32(base_va + cave_rva + len(code), base_va + 0xF2A4B6)
+    assert len(code) == 46
+    code += b'\x90\x90'  # 补齐到固定 48 字节，保证幂等输出字节确定
+    hook_new = b'\xE9' + rel32(base_va + 0xF2A4AD, base_va + cave_rva) + b'\x90' * 4
+    assert len(hook_new) == 9
+    # 旧版有缺陷的 cave 桩（本地曾写入，需能幂等升级覆盖）
+    old_cave_hex = ('48 8d 4d 38 e8 4f de 07 ff 8b 45 34 25 ff 7f ff ff 48 8b 45 48 48 85 c0 74 10 '
+                    '48 8b 40 10 48 85 c0 74 07 81 60 14 ff 7f ff ff e9 12 d9 f8 ff ff')
+    return hook_new.hex(' '), bytes(code).hex(' '), old_cave_hex
 
 
 def build_patches(with_rsa_skip, custom_plain):
@@ -140,6 +162,16 @@ def build_patches(with_rsa_skip, custom_plain):
          'eb 0f',
          '第二处同构签名校验 jne->jmp'),
     ]
+
+    flags_hook, flags_cave, old_flags_cave = build_flags_stub()
+    fle.append((0xF2A4AD,
+                ['48 8d 4d 38 e8 1a 05 0f ff', flags_hook],
+                flags_hook,
+                '0xf2a4ad flags 获取函数尾部挂钩到清试用位代码洞'))
+    fle.append((0xF9CB78,
+                [' '.join(['00'] * 48), flags_cave, old_flags_cave],
+                flags_cave,
+                '代码洞：清返回 flags 与 info->flags 的 0x8000 试用位，返回原 mov eax'))
 
     if with_rsa_skip:
         if custom_plain is None:
