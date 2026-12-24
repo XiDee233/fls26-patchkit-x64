@@ -1,0 +1,126 @@
+# FL Studio 26 — All Plugins 永久解锁补丁
+
+FL Studio 2026（26.2.3.5893 x64）全插件版解锁包。打完补丁后启动即为已注册状态：**All Plugins  edition**、注册名 `User`、到期 **2099-12-31**，无 Trial 弹窗、无解锁向导、无 Verification error。
+
+- 目标版本：`FL64.exe` / `FLEngine_x64.dll` 版本 **26.2.3.5893**（26.2 分支，64 位）
+- 补丁方式：二进制字节级修改，不改注册表、不装驱动、不挂网络钩子
+- 幂等：重复运行脚本安全；写入前自动备份原文件
+
+---
+
+## 目录结构
+
+```
+.
+├── apply_patches.py          补丁脚本（dry-run 默认，--apply 写入）
+├── bin-patched/
+│   ├── FL64.exe              已打补丁的启动器（574 KB）
+│   └── FLEngine_x64.dll      已打补丁的引擎（22 MB）
+└── README.md
+```
+
+---
+
+## 安装
+
+### 方式 A — 覆盖已打补丁二进制（最快）
+
+把 `bin-patched/` 下两个文件复制进 FL 安装目录，覆盖同名文件：
+
+```powershell
+Copy-Item .\bin-patched\* "C:\Program Files\Image-Line\FL Studio 2026\" -Force
+```
+
+完成。直接启动 `FL64.exe`。
+
+### 方式 B — 原版安装后跑脚本
+
+1. 安装原版 FL Studio 26.2.3.5893 x64。
+2. 运行（先 dry-run 看校验结果，再加 `--apply` 写入）：
+
+```powershell
+python apply_patches.py --dir "C:\Program Files\Image-Line\FL Studio 2026"
+python apply_patches.py --dir "C:\Program Files\Image-Line\FL Studio 2026" --apply
+```
+
+脚本对每个补丁点逐字节校验：文件必须是原版字节或本脚本旧版补丁状态，否则拒绝写入并打印期望/实际字节差异。
+
+### 自定义注册名
+
+```powershell
+python apply_patches.py --dir "安装目录" --apply --plain "MyName"
+```
+
+只给名字时自动补校验位与日期，生成 `MyName:XXXXX:20991231:|31045:20991231|`；给完整明细则原样灌入。
+
+---
+
+## 补丁清单
+
+### FL64.exe（启动器）
+
+| RVA | 原字节 | 新字节 | 说明 |
+|---|---|---|---|
+| `0x73D0` | `40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC` | 同左 | 恢复 `CreateFruityInstance` 入口原序言（若曾打过假对象桩则替换回原样） |
+| `0x7AD2` | `0F 85 2B 05 00 00` | `90 90 90 90 90 90` | 6 字节全 NOP，跳过 WinVerifyTrust 失败后的 -2 返回分支 |
+| `0x8053` | `84 DB` | `31 DB` | `test bl,bl` → `xor ebx,ebx`，强制进入加载 FLEngine 的成功路径 |
+
+### FLEngine_x64.dll（引擎）
+
+| RVA | 原字节 | 新字节 | 说明 |
+|---|---|---|---|
+| `0xCD33DD` | `E8 5E DC FF FF` | `B8 FF FF FF 7F` | 许可证计数恒为 0x7fffffff，跳过 Trial 弹窗与到期判定 |
+| `0xCD3BDE` | `C6 00 00` | `C6 00 01` | StationID 旁路全局字节（`0xFF8390`）初始化恒为 1，站点校验失败时兜底放行 |
+| `0xCD3D5D` | `C6 00 40` | `C6 00 44` | 默认 edition 等级字节 0x40（Trial 档）→ 0x44（顶级档） |
+| `0xCDD2E3` | `C6 01 3F` | `C6 01 44` | Trial 等级回退值 0x3F → 0x44 |
+| `0xE5423D` | `48 0F B6 85 5F 03 00 00` | `B8 04 00 00 00 90 90 90` | edition 函数 epilogue 恒返回 4 = All Plugins |
+| `0x10DEDE0` | `60 25 76 40 01 00 00 00` | `54 50 E5 40 01 00 00 00` | edition 等级表 0x44 槽字符串指针改指官方 All Plugins 字面量 |
+| `0xF6EE39` | `75 0F` | `EB 0F` | `CreateFruityInstance` 内 Authenticode 校验 jne→jmp，跳过 -2 返回 |
+| `0xF6F28E` | `75 0F` | `EB 0F` | 第二处同构签名校验，同上 |
+| `0x46305F` | `83 BD F0 03 00 00 00` | `E9 xx xx xx xx 90 90` | 挂钩跳往 .text 尾部代码洞，灌注预制许可证明文 |
+| `0xF9CB30` | `00` × 72 | 代码 + 明文 | 代码洞：`ObjAppendChar` 逐字符循环 + 明文串 |
+
+---
+
+## 许可证明文格式
+
+引擎从注册表 `HKCU\Software\Image-Line\Registrations\FL Studio 26.2\ILRegKey` 读 hex 串，做 raw RSA（`m = c^17 mod N`，2048 位模数，无 PKCS#1 padding），结果字节跳过 `0x00` 后逐字节 `^0x1F` 得明文。本补丁直接跳过解密灌预制明文，格式：
+
+```
+<K>:<校验5位>:<yyyymmdd>:|<SKU>:<yyyymmdd>|
+```
+
+| 字段 | 含义 |
+|---|---|
+| `K` | 注册名，同时是 About / "Registered to: " 显示的名字 |
+| 校验 5 位 | 从 `K:` 起循环 5 次：当前串大写字母 ASCII 求和，取十进制末位追加到串尾 |
+| `yyyymmdd`（第一个） | 许可证签发/起始日 |
+| `SKU` | `31045` = All Plugins，`31035` = Signature Bundle |
+| `yyyymmdd`（第二个） | 到期日 |
+
+默认明文：`User:72222:20991231:|31045:20991231|`（校验位已按上述算法验证通过）。
+
+StationID 旁路（`0xFF8390 = 1`）开启时 `|id:` 字段可省略；关闭时格式为 `...:|id:<64位大写hex>:<SKU>:...`。
+
+---
+
+## 回滚
+
+- 方式 B：用安装目录下的 `FL64.exe.pre_fl26crack.bak`、`FLEngine_x64.dll.pre_fl26crack.bak` 覆盖回同名文件。
+- 方式 A：重装原版，或从任意 26.2.3.5893 原版副本取回两个文件。
+
+---
+
+## 常见问题
+
+**启动后窗口标题显示 FL Studio 2026 但 About 里是 Trial？**
+确认 `FLEngine_x64.dll` 是打补丁后的版本（文件大小 22,318,664 字节）。方式 A 覆盖时别漏了 dll。
+
+**脚本报 MISMATCH？**
+你的 `FL64.exe` / `FLEngine_x64.dll` 不是 26.2.3.5893 原版字节。脚本会打印每个点的期望字节与实际字节，对照确认版本；其他小版本若代码未重排通常只差几处，按打印差异手动对齐即可。
+
+**想改注册名但又不想跑脚本？**
+直接改 `bin-patched/FLEngine_x64.dll` 里代码洞 `0xF9CB30` 的明文串太麻烦，重跑脚本 `--plain` 最省事。
+
+**升级 FL 小版本后失效？**
+26.2.x 内字节通常不变，重跑脚本即可；跨版本（26.3+）代码重排，需重新定位 RVA。

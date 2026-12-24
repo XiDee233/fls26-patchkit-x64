@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+FL Studio 26.2.3.5893 x64 全插件版补丁脚本（单文件，幂等）。
+
+用法：
+  python apply_patches.py --dir "C:\\Program Files\\Image-Line\\FL Studio 2026" --apply
+  可选：
+    --no-rsa-skip    不叠加 0x45ff90 预制明文桩（注册表 ILRegKey 能被 FL26 模数解开时才需要）
+    --plain "名字"   自定义注册名/明文（默认 User:72222:20991231:|31045:20991231|）
+
+默认 dry-run：只校验原字节不写入。--apply 才写。
+写入前自动备份 *.pre_fl26crack.bak（不覆盖已有备份）。
+每处补丁接受"原始字节"或"已打过的字节"两种输入，重复运行安全。
+"""
+import argparse
+import os
+import struct
+import sys
+
+
+def pe_sections(data):
+    e = struct.unpack_from('<I', data, 0x3C)[0]
+    nsec = struct.unpack_from('<H', data, e + 6)[0]
+    osz = struct.unpack_from('<H', data, e + 20)[0]
+    secs = []
+    for i in range(nsec):
+        o = e + 24 + osz + i * 40
+        name = data[o:o + 8].rstrip(b'\x00').decode('ascii')
+        vs, va, rs, ro = struct.unpack_from('<IIII', data, o + 8)
+        secs.append((name, va, vs, ro, rs))
+    return secs
+
+
+def rva_to_off(secs, rva):
+    for name, va, vs, ro, rs in secs:
+        if rs and va <= rva < va + rs:
+            return ro + (rva - va)
+    raise ValueError(f'RVA 0x{rva:x} 不在任何有文件数据的节内')
+
+
+def checksum5(k):
+    s = k + ':'
+    for _ in range(5):
+        total = 0
+        for ch in s:
+            c = ord(ch)
+            if 0x61 <= c <= 0x7A:
+                c &= 0xFFDF
+            total += c
+        s += str(total)[-1]
+    return s[len(k) + 1:]
+
+
+def rel32(from_va, to_va):
+    return struct.pack('<i', to_va - (from_va + 5))
+
+
+def build_rsa_stub(plain_str):
+    """0x46305f 挂钩跳 .text 尾部空洞 0xf9cb30，ObjAppendChar 逐字符灌明文。"""
+    cave_rva = 0xF9CB30
+    base_va = 0x140000000
+    pbytes = plain_str.encode('ascii')
+    code_len = 7 + 5 + 19 + 5
+    lea_rel = code_len - 7
+    call_site_va = base_va + cave_rva + 7 + 5 + 4 + 3
+    back_jmp_va = base_va + cave_rva + code_len - 5
+
+    code = bytearray()
+    code += bytes.fromhex('48 8d 1d') + struct.pack('<i', lea_rel)
+    code += bytes.fromhex('BE') + struct.pack('<I', len(pbytes))
+    loop_pos = len(code)
+    code += bytes.fromhex('48 8B 4D 58')
+    code += bytes.fromhex('0F B6 13')
+    code += b'\xE8' + rel32(call_site_va, base_va + 0x1465C0)
+    code += bytes.fromhex('48 FF C3')
+    code += bytes.fromhex('FF CE')
+    jnz_next = cave_rva + len(code) + 2
+    code += bytes([0x75, (cave_rva + loop_pos - jnz_next) & 0xFF])
+    code += b'\xE9' + rel32(back_jmp_va, base_va + 0x46311C)
+    assert len(code) == code_len
+
+    full = bytes(code) + pbytes
+    if len(full) > 208:
+        raise ValueError(f'明文过长：{len(full)} > 208 字节空洞')
+    hook_new = b'\xE9' + rel32(base_va + 0x46305F, base_va + cave_rva) + b'\x90\x90'
+    return hook_new, full
+
+
+def build_patches(with_rsa_skip, custom_plain):
+    # (rva, [可接受的原字节], 新字节, 理由)
+    fl64 = [
+        (0x73D0,
+         ['40 55 53 56 57 41 54 41 55 41 56 41 57 48 8d ac',                      # 原始序言
+          '48 b8 b9 7c 05 40 01 00 00 00 48 89 02 31 c0 c3'],                      # 旧假对象桩
+         '40 55 53 56 57 41 54 41 55 41 56 41 57 48 8d ac',
+         '0x73d0 原序言（CreateFruityInstance 入口），撤假对象桩'),
+        (0x7AD2,
+         ['0f 85 2b 05 00 00',                                                      # 原始 jne
+          '90 90 2b 05 00 00',                                                      # 残缺 NOP
+          '90 90 90 90 90 90'],                                                     # 已补全
+         '90 90 90 90 90 90',
+         '跳过 WinVerifyTrust 失败跳转，6 字节全 NOP'),
+        (0x8053,
+         ['84 db', '31 db'],
+         '31 db',
+         'test bl,bl -> xor ebx,ebx，强制走加载 FLEngine 路径'),
+    ]
+    fle = [
+        (0xCD33DD,
+         ['e8 5e dc ff ff', 'b8 ff ff ff 7f'],
+         'b8 ff ff ff 7f',
+         '0x10dee34 恒正，跳过 Trial 弹窗/判定'),
+        (0xCD3BDE,
+         ['c6 00 00', 'c6 00 01'],
+         'c6 00 01',
+         'StationID 旁路字节 0xff8390 初始化恒为 1'),
+        (0xCD3D5D,
+         ['c6 00 40', 'c6 00 44'],
+         'c6 00 44',
+         '默认等级字节 0x40 -> 0x44（顶级档）'),
+        (0xCDD2E3,
+         ['c6 01 3f', 'c6 01 44'],
+         'c6 01 44',
+         '0xcdd290 Trial 等级回退 0x3f -> 0x44'),
+        (0xE5423D,
+         ['48 0f b6 85 5f 03 00 00', 'b8 04 00 00 00 90 90 90'],
+         'b8 04 00 00 00 90 90 90',
+         '0xe51230 epilogue 恒返回 4（All Plugins）'),
+        (0x10DEDE0,
+         ['60 25 76 40 01 00 00 00', '54 50 e5 40 01 00 00 00'],
+         '54 50 e5 40 01 00 00 00',
+         '等级表 0x44 槽指向官方 All Plugins 字面量 0x140e55054'),
+        (0xF6EE39,
+         ['75 0f', 'eb 0f'],
+         'eb 0f',
+         'CreateFruityInstance 第一处签名校验 jne->jmp，跳过返回 -2'),
+        (0xF6F28E,
+         ['75 0f', 'eb 0f'],
+         'eb 0f',
+         '第二处同构签名校验 jne->jmp'),
+    ]
+
+    if with_rsa_skip:
+        if custom_plain is None:
+            plain = 'User:72222:20991231:|31045:20991231|'
+        elif ':' in custom_plain:
+            plain = custom_plain
+        else:
+            plain = f'{custom_plain}:{checksum5(custom_plain)}:20991231:|31045:20991231|'
+        hook_new, cave_bytes = build_rsa_stub(plain)
+        fle.append((0x46305F,
+                    ['83 bd f0 03 00 00 00', hook_new.hex(' ')],
+                    hook_new.hex(' '),
+                    f'0x46305f 挂钩跳代码洞灌预制明文: {plain}'))
+        fle.append((0xF9CB30,
+                    [' '.join(['00'] * len(cave_bytes)), cave_bytes.hex(' ')],
+                    cave_bytes.hex(' '),
+                    '代码洞：ObjAppendChar 循环 + 明文字符串'))
+    return fl64, fle
+
+
+def verify_and_apply(path, patches, apply):
+    data = bytearray(open(path, 'rb').read())
+    secs = pe_sections(data)
+    print(f'\n== {path} ({"APPLY" if apply else "DRY-RUN"}) ==')
+    all_ok = True
+    plan = []
+    for rva, acceptable, new_s, reason in patches:
+        new = bytes.fromhex(new_s)
+        off = rva_to_off(secs, rva)
+        cur = bytes(data[off:off + len(new)])
+        ok = any(cur == bytes.fromhex(a) for a in acceptable)
+        already = cur == new
+        if not ok and not already:
+            all_ok = False
+        tag = 'DONE' if already else ('OK' if ok else 'MISMATCH')
+        print(f'  [{tag}] RVA=0x{rva:08x} OFF=0x{off:08x} len={len(new):2d} {reason}')
+        if not ok and not already:
+            print(f'       acceptable: {[a for a in acceptable]}')
+            print(f'       current   : {cur.hex(" ")}')
+        plan.append((off, new))
+
+    if not all_ok:
+        print('存在不匹配，未写入。确认是 FL Studio 26.2.3.5893 x64 原版或旧补丁状态。')
+        return False
+    if not apply:
+        print('预检通过（dry-run）。')
+        return True
+
+    backup = path + '.pre_fl26crack.bak'
+    if not os.path.exists(backup):
+        with open(backup, 'wb') as f:
+            f.write(data)
+        print(f'已备份: {backup}')
+    else:
+        print(f'备份已存在不覆盖: {backup}')
+
+    for off, new in plan:
+        data[off:off + len(new)] = new
+    with open(path, 'wb') as f:
+        f.write(data)
+
+    v = open(path, 'rb').read()
+    for off, new in plan:
+        assert v[off:off + len(new)] == new, f'复核失败 @ 0x{off:x}'
+    print('写入完成并复核通过。')
+    return True
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--dir', default=r'E:\Image-Line\FL Studio 2026', help='FL 安装目录')
+    ap.add_argument('--apply', action='store_true', help='实际写入（默认 dry-run）')
+    ap.add_argument('--no-rsa-skip', action='store_true', help='不叠加预制明文桩')
+    ap.add_argument('--plain', default=None, help='自定义注册名或完整明文')
+    args = ap.parse_args()
+
+    fl64_path = os.path.join(args.dir, 'FL64.exe')
+    fle_path = os.path.join(args.dir, 'FLEngine_x64.dll')
+    fl_patches, fle_patches = build_patches(not args.no_rsa_skip, args.plain)
+    ok1 = verify_and_apply(fl64_path, fl_patches, args.apply)
+    ok2 = verify_and_apply(fle_path, fle_patches, args.apply)
+    sys.exit(0 if (ok1 and ok2) else 1)
+
+
+if __name__ == '__main__':
+    main()
