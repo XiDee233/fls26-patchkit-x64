@@ -161,6 +161,10 @@ def build_patches(with_rsa_skip, custom_plain):
          ['75 0f', 'eb 0f'],
          'eb 0f',
          '第二处同构签名校验 jne->jmp'),
+        (0xDB3EF0,
+         ['0f 84 fe 00 00 00', 'e9 ff 00 00 00 90'],
+         'e9 ff 00 00 00 90',
+         '退出时盗版举报跳转分支：je 0xDB3FF4 改无条件 jmp 0xDB3FF4（跳过打开 reportpiracy 网页）'),
     ]
 
     flags_hook, flags_cave, old_flags_cave = build_flags_stub()

@@ -77,6 +77,7 @@ python apply_patches.py --dir "安装目录" --apply --plain "MyName"
 | `0x10DEDE0` | `60 25 76 40 01 00 00 00` | `54 50 E5 40 01 00 00 00` | edition 等级表 0x44 槽字符串指针改指官方 All Plugins 字面量 |
 | `0xF6EE39` | `75 0F` | `EB 0F` | `CreateFruityInstance` 内 Authenticode 校验 jne→jmp，跳过 -2 返回 |
 | `0xF6F28E` | `75 0F` | `EB 0F` | 第二处同构签名校验，同上 |
+| `0xDB3EF0` | `0F 84 FE 00 00 00` | `E9 FF 00 00 00 90` | 退出时防盗版分支 `je` 改无条件 `jmp`，跳过构造并打开 `https://www.image-line.com/reportpiracy/` 网页的逻辑 |
 | `0x46305F` | `83 BD F0 03 00 00 00` | `E9 xx xx xx xx 90 90` | 挂钩跳往 .text 尾部代码洞，灌注预制许可证明文 |
 | `0xF9CB30` | `00` × 72 | 代码 + 明文 | 代码洞：`ObjAppendChar` 逐字符循环 + 明文串 |
 | `0xF2A4AD` | `48 8D 4D 38 E8 1A 05 0F FF` | `E9 xx xx xx xx 90 90 90 90` | `0xf2a460` flags 获取函数尾部挂钩到清试用位代码洞 |
