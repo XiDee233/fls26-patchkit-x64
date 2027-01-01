@@ -255,6 +255,71 @@ def build_patches(with_rsa_skip, custom_plain):
         (0xF66C45, '00 01', '90 90', '反篡改：NOP 栈对象破坏'),
         (0xE7F7CB, '48 01 08', '90 90 90', '反篡改：NOP ToolbarForm+0x788 RecBtn qword 破坏'),
         (0xE7FCEE, '48 01 08', '90 90 90', '反篡改：NOP ToolbarForm+0x7e8 qword 破坏'),
+        # 篡改校验点成对出现：第一段 add [rcx],al 之后还有第二段加法破坏写，
+        # 落在 ToolbarForm 字段（+0x772/+0x773/+0x78a/+0x78b/+0x790/+0x792/+0x9e0/
+        # +0x9e1/+0x7eb）、其他全局对象和全局 0x1412cc958 状态块上。
+        # 其中 +0x78a（word）和 +0x78b（byte）位于 ToolbarForm+0x788 的 RecBtn 指针
+        # 字节范围内，周期性触发后指针被写坏（崩溃 0x140DB7396 读 FFFFFFFFFFFFFFFF）。
+        (0x9BB821, '66 01 08', '90 90 90', '反篡改：NOP ToolbarForm+0x790 word 破坏(第二段)'),
+        (0x9BBA99, '66 01 08', '90 90 90', '反篡改：NOP ToolbarForm+0x790 word 破坏(第二段)'),
+        (0x9BBD38, '00 01', '90 90', '反篡改：NOP ToolbarForm+0x78b byte 破坏(RecBtn 指针第3字节)'),
+        (0x9BBFB4, '66 01 08', '90 90 90', '反篡改：NOP 全局 0x1412cab68+0xd2e word 破坏(第二段)'),
+        (0xAE5C0F, '00 01', '90 90', '反篡改：NOP ToolbarForm+0x9e1 byte 破坏(第二段)'),
+        (0xAE5E86, '66 01 08', '90 90 90', '反篡改：NOP 全局 0x1411f52f0+0x7a2 word 破坏(第二段)'),
+        (0xAE60FD, '00 01', '90 90', '反篡改：NOP ToolbarForm+0x7eb byte 破坏(第二段)'),
+        (0xAFF1BB, '66 01 08', '90 90 90', '反篡改：NOP 全局 0x1411f4e50 对象 word 破坏(第二段)'),
+        (0xAFF432, '00 01', '90 90', '反篡改：NOP ToolbarForm+0x773 byte 破坏(第二段)'),
+        (0xC074CF, '66 01 08', '90 90 90', '反篡改：NOP ToolbarForm+0x78a word 破坏(RecBtn 指针第2-3字节)'),
+        (0xC07746, '00 01', '90 90', '反篡改：NOP ToolbarForm+0x792 byte 破坏(第二段)'),
+        (0xDCA550, '66 01 08', '90 90 90', '反篡改：NOP ToolbarForm+0x792 word 破坏(第二段)'),
+        (0xDCAD00, '00 01', '90 90', '反篡改：NOP ToolbarForm+0x773 byte 破坏(第二段)'),
+        (0xDCAF2D, '48 01 08', '90 90 90', '反篡改：NOP ToolbarForm+0x9e0 qword 破坏(第二段)'),
+        (0xDD697F, '00 05 d5 5f 4f 00', '90 90 90 90 90 90', '反篡改：NOP 全局 0x1412cc95a byte 破坏'),
+        (0xDD6C17, '66 01 05 3d 5d 4f 00', '90 90 90 90 90 90 90', '反篡改：NOP 全局 0x1412cc95b word 破坏'),
+        (0xDD712D, '66 01 08', '90 90 90', '反篡改：NOP ToolbarForm+0x772 word 破坏(第二段)'),
+        (0xDD73A5, '66 01 08', '90 90 90', '反篡改：NOP 全局 0x1411f72e8+0xd2f word 破坏(第二段)'),
+        (0xE7B5D6, '00 01', '90 90', '反篡改：NOP 全局 0x1411f4e50 对象 byte 破坏(第二段)'),
+        (0xE7B84D, '66 01 08', '90 90 90', '反篡改：NOP 全局 0x1411f52f0+0x7a0 word 破坏(第二段)'),
+        (0xE7FF6E, '66 01 08', '90 90 90', '反篡改：NOP 全局 0x1411f72e8+0xd2d word 破坏(第二段)'),
+        # 第二段写还有随机索引变体：先 call sub_14000C6D0 得随机数 0..n，
+        # 再 lea reg,[对象+rax*1+字段偏移]，add 到字段内的随机字节/双字。
+        # 覆盖 ToolbarForm+0x770/+0x788（RecBtn 指针任意字节）/+0x790/+0x7e8/+0x9e0
+        # 及其他全局对象。全部 NOP。
+        (0x9BC243, '01 08', '90 90', '反篡改：NOP ToolbarForm+0x770+idx dword 破坏(索引变体)'),
+        (0xAEA091, '00 01', '90 90', '反篡改：NOP ToolbarForm+0x7e8+idx byte 破坏(索引变体)'),
+        (0xAEA31B, '00 01', '90 90', '反篡改：NOP ToolbarForm+0x788+idx byte 破坏(RecBtn 指针,索引变体)'),
+        (0xAFAF94, '01 08', '90 90', '反篡改：NOP 全局 0x1411f4708+idx dword 破坏(索引变体)'),
+        (0xAFEF0E, '00 01', '90 90', '反篡改：NOP ToolbarForm+0x788+idx byte 破坏(RecBtn 指针,索引变体)'),
+        (0xAFF6C0, '01 08', '90 90', '反篡改：NOP ToolbarForm+0x790+idx dword 破坏(索引变体)'),
+        (0xBBE6D9, '01 08', '90 90', '反篡改：NOP ToolbarForm+0x770+idx dword 破坏(索引变体)'),
+        (0xBC2653, '00 01', '90 90', '反篡改：NOP ToolbarForm+0x770+idx byte 破坏(索引变体)'),
+        (0xBC28F9, '01 08', '90 90', '反篡改：NOP ToolbarForm+0x9e0+idx dword 破坏(索引变体)'),
+        (0xBC2B83, '00 01', '90 90', '反篡改：NOP 全局 0x1411f52f0+0x7a0+idx byte 破坏(索引变体)'),
+        (0xC032CD, '00 01', '90 90', '反篡改：NOP 全局 0x1411f4e50+idx byte 破坏(索引变体)'),
+        (0xC0723B, '48 01 08', '90 90 90', '反篡改：NOP ToolbarForm+0x7e8 qword 破坏(第二段)'),
+        (0xC079F8, '00 01', '90 90', '反篡改：NOP ToolbarForm+0x7e8+idx byte 破坏(索引变体)'),
+        (0xC07C84, '01 08', '90 90', '反篡改：NOP 全局 0x1411f4708+idx dword 破坏(索引变体)'),
+        (0xC07F0E, '00 01', '90 90', '反篡改：NOP ToolbarForm+0x788+idx byte 破坏(RecBtn 指针,索引变体)'),
+        (0xDCA2C5, '66 01 08', '90 90 90', '反篡改：NOP 全局 0x1411f72e8+0xd2e word 破坏(第二段)'),
+        (0xDCA7DF, '01 08', '90 90', '反篡改：NOP ToolbarForm+0x7e8+idx dword 破坏(索引变体)'),
+        (0xDCAA76, '00 01', '90 90', '反篡改：NOP 全局 0x1412cc9e8+idx byte 破坏(索引变体)'),
+        (0xDD6719, '66 01 08', '90 90 90', '反篡改：NOP ToolbarForm+0x793 word 破坏(第二段)'),
+        (0xDD6EA6, '00 01', '90 90', '反篡改：NOP ToolbarForm+0x9e0+idx byte 破坏(索引变体)'),
+        (0xDDA71F, '66 01 08', '90 90 90', '反篡改：NOP 全局 0x1411f4788+1 word 破坏(第二段)'),
+        (0xE7FA5A, '01 08', '90 90', '反篡改：NOP ToolbarForm+0x770+idx dword 破坏(索引变体)'),
+        # 另有 3 个结构变体（mov rcx,[rax]; sub dl,[rcx]；第二段为 qword add）
+        (0xBB2277, '00 01', '90 90', '反篡改：NOP 变体块首段 add [rcx],al'),
+        (0xBB228C, '48 01 08', '90 90 90', '反篡改：NOP 变体块第二段 qword 破坏'),
+        (0xE22E54, '00 01', '90 90', '反篡改：NOP 变体块首段 add [rcx],al'),
+        (0xE22E66, '48 01 08', '90 90 90', '反篡改：NOP 变体块第二段 qword 破坏'),
+        (0xF55A6A, '00 01', '90 90', '反篡改：NOP 变体块首段 add [rcx],al'),
+        # 校验失败惩罚分支中的毁灭性写入
+        (0xD7390C, '81 08 00 80 00 00', '90 90 90 90 90 90', '反篡改：NOP 惩罚分支设置 trial 位 0x8000'),
+        (0xDF217A, '48 c7 05 d3 a7 4d 00 00 00 00 00', '90 90 90 90 90 90 90 90 90 90 90', '反篡改：NOP 惩罚分支清空全局 0x1412cc958'),
+        (0xDF27A3, '48 c7 05 aa a1 4d 00 00 00 00 00', '90 90 90 90 90 90 90 90 90 90 90', '反篡改：NOP 惩罚分支清空全局 0x1412cc958'),
+        (0xE22EAF, '48 c7 05 9e 9a 4a 00 00 00 00 00', '90 90 90 90 90 90 90 90 90 90 90', '反篡改：NOP 惩罚分支清空全局 0x1412cc958'),
+        (0xF55AB5, '48 c7 00 20 00 00 00', '90 90 90 90 90 90 90', '反篡改：NOP 惩罚分支把全局 0x1411f52f0 对象首 qword 写成 0x20'),
+        (0xDDA72C, 'c6 80 15 0c 00 00 00', '90 90 90 90 90 90 90', '反篡改：NOP 篡改块内清零对象 +0xc15 字节'),
     ]
     for rva, old_hex, new_hex, reason in trap_patches:
         fle.append((rva, [old_hex, new_hex], new_hex, reason))
