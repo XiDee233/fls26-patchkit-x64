@@ -177,6 +177,26 @@ def build_patches(with_rsa_skip, custom_plain):
                 flags_cave,
                 '代码洞：清返回 flags 与 info->flags 的 0x8000 试用位，返回原 mov eax'))
 
+    # sub_140B0F5D0 内每周期反篡改校验失败时，会按随机周期破坏 edition 字节、
+    # ToolbarForm 组件指针（PatBtn/RecBtn 等）和其他全局状态。这里把所有破坏性
+    # 写入指令 NOP 掉；即使没有注册表 ILRegKey、校验结果为失败，也不会再破坏 UI。
+    trap_patches = [
+        (0xB0FA00, '00 01', '90 90', '反篡改：禁用 edition 回写破坏(1/6)'),
+        (0xB0FA22, '48 01 08', '90 90 90', '反篡改：禁用 RecBtn 指针破坏(1/2)'),
+        (0xB0FC7E, '00 01', '90 90', '反篡改：禁用 edition 回写破坏(2/6)'),
+        (0xB0FC8F, '66 01 08', '90 90 90', '反篡改：禁用全局 WORD 回写破坏'),
+        (0xB0FF03, '00 01', '90 90', '反篡改：禁用 edition 回写破坏(3/6)'),
+        (0xB0FF21, '48 01 08', '90 90 90', '反篡改：禁用 PatBtn 指针破坏(1/2)'),
+        (0xB13E54, '00 01', '90 90', '反篡改：禁用 edition 回写破坏(4/6)'),
+        (0xB13EA3, '01 08', '90 90', '反篡改：禁用 PatBtn DWORD 破坏(2/2)'),
+        (0xB14116, '00 01', '90 90', '反篡改：禁用 edition 回写破坏(5/6)'),
+        (0xB14146, '01 08', '90 90', '反篡改：禁用全局对象 DWORD 破坏'),
+        (0xB143A1, '00 01', '90 90', '反篡改：禁用 edition 回写破坏(6/6)'),
+        (0xB143D0, '00 01', '90 90', '反篡改：禁用 RecBtn 字节破坏(2/2)'),
+    ]
+    for rva, old_hex, new_hex, reason in trap_patches:
+        fle.append((rva, [old_hex, new_hex], new_hex, reason))
+
     if with_rsa_skip:
         if custom_plain is None:
             plain = 'User:72222:20991231:|31045:20991231|'
