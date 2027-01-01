@@ -78,6 +78,21 @@ python apply_patches.py --dir "安装目录" --apply --plain "MyName"
 | `0xF6EE39` | `75 0F` | `EB 0F` | `CreateFruityInstance` 内 Authenticode 校验 jne→jmp，跳过 -2 返回 |
 | `0xF6F28E` | `75 0F` | `EB 0F` | 第二处同构签名校验，同上 |
 | `0xDB3EF0` | `0F 84 FE 00 00 00` | `E9 FF 00 00 00 90` | 退出时防盗版分支 `je` 改无条件 `jmp`，跳过构造并打开 `https://www.image-line.com/reportpiracy/` 网页的逻辑 |
+| `0xB0FA00` / `0xB0FC7E` / `0xB0FF03` / `0xB13E54` / `0xB14116` / `0xB143A1` | `00 01` | `90 90` | 禁用 `sub_140B0F5D0` 防篡改校验失败时对 edition 字节的破坏回写（6 轮） |
+| `0xB0FA22` | `48 01 08` | `90 90 90` | 禁用防篡改对 `ToolbarForm` RecBtn 指针的 64 位破坏 |
+| `0xB0FC8F` | `66 01 08` | `90 90 90` | 禁用防篡改对全局 WORD 的回写破坏 |
+| `0xB0FF21` | `48 01 08` | `90 90 90` | 禁用防篡改对 `ToolbarForm` PatBtn 指针的 64 位破坏 |
+| `0xB13EA3` | `01 08` | `90 90` | 禁用防篡改对 PatBtn 指针的 32 位破坏 |
+| `0xB14146` | `01 08` | `90 90` | 禁用防篡改对全局对象的 32 位破坏 |
+| `0xB143D0` | `00 01` | `90 90` | 禁用防篡改对 `ToolbarForm` RecBtn 字节的破坏 |
+| 字节家族首段 65 处（62 处 `mov dl,40h; sub dl,[rax]; imul dl; add [rcx],al` + 3 处结构变体 `0xBB2277`/`0xE22E54`/`0xF55A6A`，见脚本 `trap_patches` 全表） | `00 01` | `90 90` | 字节加法家族首段：覆盖 edition 及各类对象首字节破坏；变体块（`mov rcx,[rax]; sub dl,[rcx]`）同属此家族 |
+| 第二段线性写 21 处（`0x9BB821` 等，见脚本全表） | `66 01 08` / `00 01` / `48 01 08` / `66 01 05 …` / `00 05 …` | `90`×N | 篡改块第二段加法写：`ToolbarForm+0x78a/+0x78b`（RecBtn 指针字节）+0x770/+0x772/+0x773/+0x790/+0x792/+0x793/+0x7e8/+0x7eb/+0x9e0/+0x9e1 及其他全局对象 |
+| 第二段随机索引写 22 处（`0x9BC243` 等，见脚本全表） | `00 01` / `01 08` / `66 01 08` / `48 01 08` | `90`×N | 篡改块第二段随机索引写：`call sub_14000C6D0` 取随机数后 `lea reg,[对象+rax+字段偏移]; add`，命中 `ToolbarForm+0x770/+0x788(RecBtn 任意字节)/+0x790/+0x7e8/+0x9e0` 及其他全局对象 |
+| `0xE7F7CB` / `0xE7FCEE` / `0xBB228C` / `0xE22E66` | `48 01 08` | `90 90 90` | qword 加法第二段（`Add [rax],rcx`），含对 `ToolbarForm+0x788` RecBtn 指针的 64 位破坏 |
+| `0xD7390C` | `81 08 00 80 00 00` | `90`×6 | 校验失败惩罚分支：设置对象 trial 位 `0x8000` |
+| `0xDF217A` / `0xDF27A3` / `0xE22EAF` | `48 c7 05 …` | `90`×11 | 校验失败惩罚分支：把全局 `0x1412CC958` 清 0（该全局是正常状态指针，清 0 会导致后续空指针访问） |
+| `0xF55AB5` | `48 c7 00 20 00 00 00` | `90`×7 | 校验失败惩罚分支：把全局 `0x1411F52F0` 对象首 qword 写成 `0x20` |
+| `0xDDA72C` | `C6 80 15 0C 00 00 00` | `90`×7 | 篡改块内清零对象 `+0xC15` 字节 |
 | `0x46305F` | `83 BD F0 03 00 00 00` | `E9 xx xx xx xx 90 90` | 挂钩跳往 .text 尾部代码洞，灌注预制许可证明文 |
 | `0xF9CB30` | `00` × 72 | 代码 + 明文 | 代码洞：`ObjAppendChar` 逐字符循环 + 明文串 |
 | `0xF2A4AD` | `48 8D 4D 38 E8 1A 05 0F FF` | `E9 xx xx xx xx 90 90 90 90` | `0xf2a460` flags 获取函数尾部挂钩到清试用位代码洞 |
@@ -87,7 +102,7 @@ python apply_patches.py --dir "安装目录" --apply --plain "MyName"
 
 ## 许可证明文格式
 
-引擎从注册表 `HKCU\Software\Image-Line\Registrations\FL Studio 26.2\ILRegKey` 读 hex 串，做 raw RSA（`m = c^17 mod N`，2048 位模数，无 PKCS#1 padding），结果字节跳过 `0x00` 后逐字节 `^0x1F` 得明文。本补丁直接跳过解密灌预制明文，格式：
+引擎从注册表 `HKCU\Software\Image-Line\Registrations\FL Studio 26.2\ILRegKey` 读 hex 串，做 raw RSA（`m = c^17 mod N`，2048 位模数，无 PKCS#1 padding），结果字节跳过 `0x00` 后逐字节 `^0x1F` 得明文。默认补丁已 NOP 掉 `sub_140B0F5D0` 防篡改逻辑的所有破坏性写入，因此**缺失或无效 `ILRegKey` 时不再破坏 UI 指针或崩溃**；但正常注册状态（`[User]` / All Plugins）仍需要存在非空 `ILRegKey` 触发明文桩，脚本本身不修改注册表。格式：
 
 ```
 <K>:<校验5位>:<yyyymmdd>:|<SKU>:<yyyymmdd>|
