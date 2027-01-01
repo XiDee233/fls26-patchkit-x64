@@ -85,6 +85,8 @@ python apply_patches.py --dir "安装目录" --apply --plain "MyName"
 | `0xB13EA3` | `01 08` | `90 90` | 禁用防篡改对 PatBtn 指针的 32 位破坏 |
 | `0xB14146` | `01 08` | `90 90` | 禁用防篡改对全局对象的 32 位破坏 |
 | `0xB143D0` | `00 01` | `90 90` | 禁用防篡改对 `ToolbarForm` RecBtn 字节的破坏 |
+| 其余 56 处 `00 01` → `90 90`（`0x9BB805` 等，见脚本 `trap_patches` 全表） | `00 01` | `90 90` | 字节加法家族：全模块 62 处 `mov dl,40h; sub dl,[rax]; imul dl; add [rcx],al` 统一 NOP，覆盖 `ToolbarForm+0x770/0x772/0x773/0x78a/0x78b/0x790/0x792/0x7e8/0x7eb/0x9e0/0x9e1`、edition 及全局/栈对象破坏 |
+| `0xE7F7CB` / `0xE7FCEE` | `48 01 08` | `90 90 90` | qword 加法家族（`sub_140E7AFC0` 周期检查）：对 `ToolbarForm+0x788` RecBtn 指针与 `+0x7E8` 的 64 位加法破坏，NOP 掉 |
 | `0x46305F` | `83 BD F0 03 00 00 00` | `E9 xx xx xx xx 90 90` | 挂钩跳往 .text 尾部代码洞，灌注预制许可证明文 |
 | `0xF9CB30` | `00` × 72 | 代码 + 明文 | 代码洞：`ObjAppendChar` 逐字符循环 + 明文串 |
 | `0xF2A4AD` | `48 8D 4D 38 E8 1A 05 0F FF` | `E9 xx xx xx xx 90 90 90 90` | `0xf2a460` flags 获取函数尾部挂钩到清试用位代码洞 |
